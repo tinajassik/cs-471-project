@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+.DS_Store
+results/
+*.out
+*.nsys-rep
+*.sqlite
