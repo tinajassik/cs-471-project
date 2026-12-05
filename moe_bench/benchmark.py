@@ -32,6 +32,7 @@ from .routing import (
     load_metrics,
     load_trace,
     route_to_replicas,
+    hot_placement,
 )
 
 PHASES = ("dispatch", "compute", "combine")
@@ -47,10 +48,11 @@ RAW_FIELDS = [
     "seed", "expert_size", "num_experts", "top_k", "warm_passes", "balance", "physical_experts",
     "routing", "alpha", "batch_size", "layers", "world_size", "step", "rank",
     "dispatch_ms", "compute_ms", "combine_ms", "total_ms",
-    "tokens", "activated", "bytes_sent", "new_sizes",
+    "tokens", "activated", "bytes_sent", "bytes_received", "new_sizes",
     "expert_imbalance", "gpu_imbalance", "max_tokens_per_gpu", "max_activated_per_gpu",
 ]
-
+# One copy per expert, placed by measured load (Q4).
+PLACEMENTS = {"spread-hot": "spread", "concentrated-hot": "concentrated"}
 
 class EventPhases:
     """Times each phase with CUDA events, and labels it for Nsight Systems with NVTX."""
@@ -97,9 +99,10 @@ def parse_args():
                         help="replay routing recorded by model_trace.py instead of Zipf; --alphas is then unused")
     parser.add_argument("--trace-layers", default="0", help="MoE layers of the trace to replay, comma-separated")
     parser.add_argument("--trace-phase", default="prefill", choices=["prefill", "decode"])
-    parser.add_argument("--balance", default="none", choices=["none", *EPLB_REPLICATION],
+    parser.add_argument("--balance", default="none", choices=["none", *EPLB_REPLICATION, *PLACEMENTS],
                         help="none is contiguous placement; eplb-1.0 only moves experts; eplb-1.5 also adds "
-                             "replicas of hot experts")
+                            "replicas of hot experts; spread-hot and concentrated-hot spread the hottest "
+                            "experts over the GPUs or put them all on GPU 0")
     parser.add_argument("--layers", type=int, default=1,
                         help="separate MoE layers to cycle through, so weights are not all in cache")
     parser.add_argument("--seed", type=int, default=471)
@@ -154,6 +157,8 @@ def make_placement(args, shape, world_size, routing):
     if args.balance == "none":
         return torch.arange(shape.num_experts), contiguous_placement(shape.num_experts, world_size)
     load = routing.load()
+    if args.balance in PLACEMENTS:
+        return hot_placement(load, world_size, PLACEMENTS[args.balance])
     # Round up, because every GPU holds the same number: 1.5x on 4 GPUs is 92, not 90.
     per_gpu = math.ceil(shape.num_experts * EPLB_REPLICATION[args.balance] / world_size)
     return eplb_placement(load, per_gpu * world_size, world_size)
@@ -239,6 +244,7 @@ def run_config(args, shape, layers, physical_to_logical, owner, world_size, rank
             "tokens": metrics.tokens_per_gpu[rank],
             "activated": metrics.activated_per_gpu[rank],
             "bytes_sent": plan.send_token_idx.numel() * shape.hidden_size * 2,
+            "bytes_received": sum(plan.recv_counts) * shape.hidden_size * 2, 
             "new_sizes": new_sizes,
             "expert_imbalance": metrics.expert_imbalance,
             "gpu_imbalance": metrics.gpu_imbalance,

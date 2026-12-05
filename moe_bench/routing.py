@@ -154,6 +154,28 @@ def route_to_replicas(assignments, physical_to_logical, generator):
         physical[mask] = copies[(first + torch.arange(int(mask.sum()))) % copies.numel()]
     return physical.view(assignments.shape)
 
+def hot_placement(load, world_size, mode):
+    """Return (physical_to_logical, owner): one copy per expert, placed by load.
+
+    spread: deal experts out by load in snake order (GPU 0, 1, ..., W-1, then W-1, ..., 0, ...),
+    so every GPU gets an equal mix of hot and cold experts.
+    concentrated: the hottest num_experts / world_size experts on GPU 0, the next on GPU 1,
+    and so on, so GPU 0 holds all the hot experts.
+    Physical IDs are grouped by GPU, as in eplb_placement, so owner is contiguous.
+    """
+    num_experts = load.numel()
+    if num_experts % world_size != 0:
+        raise ValueError(f"{num_experts} experts don't divide across {world_size} GPUs")
+    by_load = load.argsort(descending=True, stable=True)
+    if mode == "concentrated":
+        physical_to_logical = by_load
+    elif mode == "spread":
+        rounds = by_load.view(-1, world_size).clone()  # row r: the r-th group of world_size experts
+        rounds[1::2] = rounds[1::2].flip(1)             # snake: reverse every other round
+        physical_to_logical = rounds.t().flatten()       # row g of rounds.t(): GPU g's experts
+    else:
+        raise ValueError(f"unknown placement {mode!r}")
+    return physical_to_logical, contiguous_placement(num_experts, world_size)
 
 @dataclass
 class LoadMetrics:
