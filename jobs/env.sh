@@ -5,4 +5,4 @@ module purge
 module load gcc python
 source "$GROUP_DIR/venv/bin/activate"
 
-export OMP_NUM_THREADS=8
+export OMP_NUM_THREADS=1
