@@ -136,6 +136,7 @@ def test_row_values(cpu_run):
     row = cpu_run[0]
     assert row["tokens"] == 16 * SHAPE.top_k
     assert row["bytes_sent"] == 0  # one GPU has nothing to send
+    assert row["bytes_received"] == 0
     assert row["total_ms"] == 4.0
     assert row["layers"] == 2
 
