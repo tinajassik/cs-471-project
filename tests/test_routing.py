@@ -9,6 +9,7 @@ from moe_bench.routing import (
     route_to_replicas,
     sample_assignments,
     zipf_probabilities,
+    hot_placement,
 )
 
 
@@ -173,3 +174,31 @@ def test_without_replicas_routing_is_unchanged():
     assignments = torch.tensor([[3, 1], [0, 2]])
     physical = route_to_replicas(assignments, torch.arange(4), torch.Generator().manual_seed(0))
     assert physical.tolist() == assignments.tolist()
+
+@pytest.mark.parametrize("world_size", [2, 4])
+@pytest.mark.parametrize("mode", ["spread", "concentrated"])
+def test_hot_placement_keeps_one_copy_per_expert(mode, world_size):
+    load = measured_load(zipf_probabilities(60, 1.5, seed=471), 4, seed=1)
+    physical_to_logical, owner = hot_placement(load, world_size, mode)
+    assert sorted(physical_to_logical.tolist()) == list(range(60))
+    assert torch.bincount(owner).tolist() == [60 // world_size] * world_size
+
+
+def test_concentrated_puts_the_hottest_experts_on_gpu_0():
+    load = measured_load(zipf_probabilities(60, 1.5, seed=471), 4, seed=1)
+    physical_to_logical, owner = hot_placement(load, 4, "concentrated")
+    assert set(physical_to_logical[owner == 0].tolist()) == set(load.topk(15).indices.tolist())
+
+
+@pytest.mark.parametrize("world_size", [2, 4])
+def test_spread_is_more_balanced_than_contiguous_and_concentrated(world_size):
+    load = measured_load(zipf_probabilities(60, 1.5, seed=471), 4, seed=1)
+
+    def imbalance(physical_to_logical, owner):
+        per_gpu = torch.bincount(owner, weights=load[physical_to_logical], minlength=world_size)
+        return (per_gpu.max() / per_gpu.mean()).item()
+
+    spread = imbalance(*hot_placement(load, world_size, "spread"))
+    concentrated = imbalance(*hot_placement(load, world_size, "concentrated"))
+    contiguous = imbalance(torch.arange(60), contiguous_placement(60, world_size))
+    assert spread < contiguous < concentrated
