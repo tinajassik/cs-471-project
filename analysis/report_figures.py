@@ -142,7 +142,7 @@ def q1_utilization(results, out):
     ax.plot(skewed.batch_size, 100 * skewed.idler, color=BLUE, marker="s", label="α = 1.5, idler GPU")
     log2_batches(ax, sorted(shares.batch_size.unique()))
     ax.set_ylim(0, 100)
-    ax.set_xlabel("Batch size (tokens per step, all GPUs)")
+    ax.set_xlabel("Token Count")
     ax.set_ylabel("Compute time / step latency (%)")
     ax.legend(loc="lower center")
     save(fig, out, "q1_utilization")
@@ -175,7 +175,7 @@ def q1_skew(results, out):
     right.set_title("(b) Effect of skew (band: range over 3 seeds)", loc="left")
     for ax in (left, right):
         log2_batches(ax, batches)
-        ax.set_xlabel("Batch size (tokens per step, all GPUs)")
+        ax.set_xlabel("Token Count")
     left.legend(loc="upper left")
     save(fig, out, "q1_latency")
     return sweep
@@ -227,7 +227,7 @@ def q2_eplb(results, out, alpha=1.5):
             ax.fill_between(ratio.batch_size, ratio["min"], ratio["max"], color=POLICY_COLOR[balance],
                             alpha=0.15, linewidth=0)
         log2_batches(ax, batches, rotation=45)
-        ax.set_xlabel("Batch size (tokens per step, all GPUs)")
+        ax.set_xlabel("Token Count")
         ax.set_title(f"({'ab'[world_size // 4]}) {world_size} GPUs, α = {alpha:g}", loc="left")
     axes[0].set_ylabel("Latency relative to No Load Balance")
     axes[0].legend(loc="lower left")
@@ -273,7 +273,7 @@ def q2_activated(results, out, alpha=1.5):
             ax.plot(mine.batch_size, mine.max_activated_per_gpu, color=POLICY_COLOR[balance],
                     marker=POLICY_MARKER[balance], label=POLICY_LABEL[balance])
         log2_batches(ax, sorted(rows.batch_size.unique()), rotation=45)
-        ax.set_xlabel("Batch size (tokens per step, all GPUs)")
+        ax.set_xlabel("Token Count")
         ax.set_title(f"({'ab'[world_size // 4]}) {world_size} GPUs, α = {alpha:g}", loc="left")
     axes[0].set_ylabel("Most activated experts on one GPU")
     axes[0].legend(loc="upper left")
@@ -320,7 +320,7 @@ def q3_r2(configs, out):
             ax.plot(rows.batch_size, rows[column], color=color, marker=marker, label=label)
         log2_batches(ax, sorted(rows.batch_size.unique()), rotation=45)
         ax.set_ylim(0, 1.05)
-        ax.set_xlabel("Batch size (tokens per step, all GPUs)")
+        ax.set_xlabel("Token Count")
         ax.set_title(f"({'ab'[world_size // 4]}) {world_size} GPUs", loc="left")
     axes[0].set_ylabel("R² of layer latency")
     axes[0].legend(loc="center left")
